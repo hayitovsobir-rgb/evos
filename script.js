@@ -101,6 +101,78 @@ let cart = [];
 const ORDER_HISTORY_KEY = "evos-order-history";
 const LATEST_ORDER_KEY = "evos-latest-order";
 const CUSTOM_PRODUCTS_KEY = "evos-custom-products";
+const USERS_STORAGE_KEY = "evos-users-v1";
+const CURRENT_USER_STORAGE_KEY = "evos-current-user-v1";
+const PASSWORD_HASH_ITERATIONS = 120000;
+
+let currentUser = null;
+
+function readUsers() {
+    const storedUsers = localStorage.getItem(USERS_STORAGE_KEY);
+    if (storedUsers === null) return [];
+
+    const users = JSON.parse(storedUsers);
+    if (!Array.isArray(users)) {
+        throw new Error("Saqlangan foydalanuvchi ma’lumotlari noto‘g‘ri formatda.");
+    }
+
+    return users;
+}
+
+function saveUsers(users) {
+    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+}
+
+function normalizePhone(phone) {
+    return phone.replace(/\D/g, "");
+}
+
+function bytesToHex(bytes) {
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+    return new Uint8Array(hex.match(/.{2}/g).map(byte => parseInt(byte, 16)));
+}
+
+async function derivePasswordHash(password, salt) {
+    if (!window.crypto || !window.crypto.subtle) {
+        throw new Error("Parolni xavfsiz saqlash uchun sahifani HTTPS yoki localhost orqali oching.");
+    }
+
+    const keyMaterial = await window.crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(password),
+        "PBKDF2",
+        false,
+        ["deriveBits"]
+    );
+    const derivedBits = await window.crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt, iterations: PASSWORD_HASH_ITERATIONS, hash: "SHA-256" },
+        keyMaterial,
+        256
+    );
+
+    return new Uint8Array(derivedBits);
+}
+
+function updateUserActionButton() {
+    const actionButton = document.getElementById("user-action-btn");
+    if (actionButton) actionButton.textContent = currentUser ? "Profilim" : "Kirish";
+}
+
+function initializeUserSession() {
+    try {
+        const userId = localStorage.getItem(CURRENT_USER_STORAGE_KEY);
+        currentUser = userId ? readUsers().find(user => user.id === userId) || null : null;
+        if (userId && !currentUser) localStorage.removeItem(CURRENT_USER_STORAGE_KEY);
+    } catch (error) {
+        currentUser = null;
+        showToast(error.message || "Foydalanuvchi ma’lumotlarini o‘qib bo‘lmadi.");
+    }
+
+    updateUserActionButton();
+}
 
 function loadCustomProducts() {
     try {
@@ -440,13 +512,125 @@ function showToast(message) {
 }
 
 function openLogin() {
-    document.getElementById("login-error").textContent = "";
-    document.getElementById("login-form").reset();
+    hideAdminLogin();
+    document.getElementById("auth-error").textContent = "";
+    document.getElementById("register-error").textContent = "";
+    setAuthMode("login");
     document.getElementById("login-modal").classList.add("open");
-    setTimeout(() => document.getElementById("admin-login").focus(), 50);
+    setTimeout(() => document.getElementById("user-login-phone").focus(), 50);
 }
 
-function submitLogin(event) {
+async function submitLogin(event) {
+    event.preventDefault();
+    const errorElement = document.getElementById("auth-error");
+    const phone = normalizePhone(document.getElementById("user-login-phone").value);
+    const password = document.getElementById("user-login-password").value;
+    errorElement.textContent = "";
+
+    try {
+        const user = readUsers().find(item => normalizePhone(item.phone) === phone);
+        if (!user) {
+            errorElement.textContent = "Telefon raqam yoki parol noto‘g‘ri.";
+            return;
+        }
+
+        const salt = hexToBytes(user.passwordSalt);
+        const passwordHash = bytesToHex(await derivePasswordHash(password, salt));
+        if (passwordHash !== user.passwordHash) {
+            errorElement.textContent = "Telefon raqam yoki parol noto‘g‘ri.";
+            return;
+        }
+
+        localStorage.setItem(CURRENT_USER_STORAGE_KEY, user.id);
+        currentUser = user;
+        updateUserActionButton();
+        closeModal("login-modal");
+        openProfile();
+    } catch (error) {
+        errorElement.textContent = error.message || "Kirish amalga oshmadi. Qayta urinib ko‘ring.";
+    }
+}
+
+async function submitRegistration(event) {
+    event.preventDefault();
+    const errorElement = document.getElementById("register-error");
+    errorElement.textContent = "";
+
+    const firstName = document.getElementById("register-first-name").value.trim();
+    const lastName = document.getElementById("register-last-name").value.trim();
+    const phone = document.getElementById("register-phone").value.trim();
+    const email = document.getElementById("register-email").value.trim().toLowerCase();
+    const password = document.getElementById("register-password").value;
+
+    try {
+        if (normalizePhone(phone).length < 9 || normalizePhone(phone).length > 15) {
+            throw new Error("Telefon raqamni to‘g‘ri kiriting.");
+        }
+
+        const users = readUsers();
+        if (users.some(user => normalizePhone(user.phone) === normalizePhone(phone))) {
+            throw new Error("Bu telefon raqam bilan hisob allaqachon mavjud.");
+        }
+        if (users.some(user => user.email.toLowerCase() === email)) {
+            throw new Error("Bu email manzil bilan hisob allaqachon mavjud.");
+        }
+
+        const salt = window.crypto.getRandomValues(new Uint8Array(16));
+        const user = {
+            id: bytesToHex(window.crypto.getRandomValues(new Uint8Array(16))),
+            firstName,
+            lastName,
+            phone,
+            email,
+            passwordSalt: bytesToHex(salt),
+            passwordHash: bytesToHex(await derivePasswordHash(password, salt)),
+            createdAt: new Date().toISOString()
+        };
+
+        users.push(user);
+        saveUsers(users);
+        localStorage.setItem(CURRENT_USER_STORAGE_KEY, user.id);
+        currentUser = user;
+        updateUserActionButton();
+        closeModal("login-modal");
+        document.getElementById("register-form").reset();
+        openProfile();
+    } catch (error) {
+        errorElement.textContent = error.message || "Ro‘yxatdan o‘tish amalga oshmadi. Qayta urinib ko‘ring.";
+    }
+}
+
+function setAuthMode(mode) {
+    const isLogin = mode === "login";
+    document.getElementById("login-form").hidden = !isLogin;
+    document.getElementById("register-form").hidden = isLogin;
+    document.getElementById("login-tab").classList.toggle("active", isLogin);
+    document.getElementById("register-tab").classList.toggle("active", !isLogin);
+    document.getElementById("auth-heading").textContent = isLogin ? "Hisobingizga kiring" : "Yangi hisob yarating";
+    document.getElementById("auth-error").textContent = "";
+    document.getElementById("register-error").textContent = "";
+}
+
+function showAdminLogin() {
+    document.getElementById("auth-tabs").hidden = true;
+    document.getElementById("login-form").hidden = true;
+    document.getElementById("register-form").hidden = true;
+    document.getElementById("show-admin-login").hidden = true;
+    document.getElementById("auth-heading").textContent = "Admin tizimiga kirish";
+    document.getElementById("login-error").textContent = "";
+    document.getElementById("admin-login-form").hidden = false;
+}
+
+function hideAdminLogin() {
+    const adminForm = document.getElementById("admin-login-form");
+    if (!adminForm) return;
+    adminForm.hidden = true;
+    document.getElementById("auth-tabs").hidden = false;
+    document.getElementById("show-admin-login").hidden = false;
+    setAuthMode("login");
+}
+
+function submitAdminLogin(event) {
     event.preventDefault();
     const login = document.getElementById("admin-login").value.trim();
     const password = document.getElementById("admin-password").value;
@@ -464,6 +648,47 @@ function submitLogin(event) {
     adminPage.classList.remove("opening");
     void adminPage.offsetWidth;
     adminPage.classList.add("opening");
+}
+
+function openUserArea() {
+    if (!currentUser) {
+        openLogin();
+        return;
+    }
+
+    openProfile();
+}
+
+function openProfile() {
+    if (!currentUser || localStorage.getItem(CURRENT_USER_STORAGE_KEY) !== currentUser.id) {
+        currentUser = null;
+        updateUserActionButton();
+        openLogin();
+        return;
+    }
+
+    document.getElementById("profile-avatar").textContent =
+        `${currentUser.firstName.charAt(0)}${currentUser.lastName.charAt(0)}`.toUpperCase();
+    document.getElementById("profile-first-name").textContent = currentUser.firstName;
+    document.getElementById("profile-last-name").textContent = currentUser.lastName;
+    document.getElementById("profile-phone").textContent = currentUser.phone;
+    document.getElementById("profile-email").textContent = currentUser.email;
+    document.getElementById("main-app").hidden = true;
+    document.getElementById("profile-page").hidden = false;
+}
+
+function returnToStore(event) {
+    if (event) event.preventDefault();
+    document.getElementById("profile-page").hidden = true;
+    document.getElementById("main-app").hidden = false;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function logoutUser() {
+    localStorage.removeItem(CURRENT_USER_STORAGE_KEY);
+    currentUser = null;
+    updateUserActionButton();
+    returnToStore();
 }
 
 function logoutAdmin() {
@@ -767,5 +992,6 @@ function initProductSearch() {
 // Sahifa yuklanganda ishga tushirish
 initMenu();
 initProductSearch();
+initializeUserSession();
 
 

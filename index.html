@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EVOS — Toshkent bo‘ylab taom yetkazib berish</title>
     <link rel="stylesheet" href="./style.css">
+    <link rel="website icon" type="svg" href="https://api.logobank.uz/media/logos_png/EVOS-01.png">
 </head>
 <body>
 
@@ -31,7 +32,7 @@
                     🛒 Savat <span class="cart-badge" id="cart-count">0</span>
                 </button>
                 <button class="orders-btn" type="button" onclick="openLatestOrder()">Buyurtmangiz</button>
-                <button class="login-btn" type="button" onclick="openLogin()">Kirish</button>
+                <button class="login-btn" id="user-action-btn" type="button" onclick="openUserArea()">Kirish</button>
             </div>
         </div>
     </header>
@@ -91,19 +92,95 @@
         </div>
     </div>
 
-    <!-- Login Modal -->
+    <!-- User Login and Registration Modal -->
     <div class="modal-overlay" id="login-modal" onclick="closeModalOnBg(event, 'login-modal')">
         <div class="modal-box login-modal-box">
             <button class="close-btn" onclick="closeModal('login-modal')">✕</button>
-            <h2 class="modal-heading">Admin tizimiga kirish</h2>
-            <form class="order-form" id="login-form" onsubmit="submitLogin(event)">
-                <input type="text" id="admin-login" placeholder="Login" autocomplete="username" required>
-                <input type="password" id="admin-password" placeholder="Parol" autocomplete="current-password" required>
-                <p class="login-error" id="login-error"></p>
+            <p class="auth-eyebrow">EVOS • SHAXSIY KABINET</p>
+            <h2 class="modal-heading" id="auth-heading">Hisobingizga kiring</h2>
+            <div class="auth-tabs" id="auth-tabs">
+                <button type="button" class="auth-tab active" id="login-tab" onclick="setAuthMode('login')">Kirish</button>
+                <button type="button" class="auth-tab" id="register-tab" onclick="setAuthMode('register')">Ro‘yxatdan o‘tish</button>
+            </div>
+            <form class="order-form auth-form" id="login-form" onsubmit="submitLogin(event)">
+                <label for="user-login-phone">Telefon raqam</label>
+                <input type="tel" id="user-login-phone" placeholder="+998 90 123 45 67" autocomplete="tel" required>
+                <label for="user-login-password">Parol</label>
+                <input type="password" id="user-login-password" placeholder="Parolingiz" autocomplete="current-password" required>
+                <p class="login-error" id="auth-error" role="alert"></p>
                 <button type="submit" class="submit-order-btn">Kirish</button>
             </form>
+            <form class="order-form auth-form" id="register-form" onsubmit="submitRegistration(event)" hidden>
+                <div class="auth-name-fields">
+                    <div>
+                        <label for="register-first-name">Ism</label>
+                        <input type="text" id="register-first-name" placeholder="Ismingiz" autocomplete="given-name" required>
+                    </div>
+                    <div>
+                        <label for="register-last-name">Familiya</label>
+                        <input type="text" id="register-last-name" placeholder="Familiyangiz" autocomplete="family-name" required>
+                    </div>
+                </div>
+                <label for="register-phone">Telefon raqam</label>
+                <input type="tel" id="register-phone" placeholder="+998 90 123 45 67" autocomplete="tel" required>
+                <label for="register-email">Email</label>
+                <input type="email" id="register-email" placeholder="name@example.com" autocomplete="email" required>
+                <label for="register-password">Parol</label>
+                <input type="password" id="register-password" placeholder="Kamida 8 ta belgi" autocomplete="new-password" minlength="8" required>
+                <p class="login-error" id="register-error" role="alert"></p>
+                <button type="submit" class="submit-order-btn">Hisob yaratish</button>
+            </form>
+            <div class="admin-login-switch">
+                <button type="button" id="show-admin-login" onclick="showAdminLogin()">Admin kirishi</button>
+                <form class="order-form auth-form" id="admin-login-form" onsubmit="submitAdminLogin(event)" hidden>
+                    <label for="admin-login">Admin login</label>
+                    <input type="text" id="admin-login" placeholder="Login" autocomplete="username" required>
+                    <label for="admin-password">Parol</label>
+                    <input type="password" id="admin-password" placeholder="Parol" autocomplete="current-password" required>
+                    <p class="login-error" id="login-error" role="alert"></p>
+                    <button type="submit" class="submit-order-btn">Admin sifatida kirish</button>
+                    <button type="button" class="auth-back-btn" onclick="hideAdminLogin()">Foydalanuvchi kirishiga qaytish</button>
+                </form>
+            </div>
         </div>
     </div>
+
+    <!-- User Profile -->
+    <section class="profile-page" id="profile-page" aria-label="Foydalanuvchi profili" hidden>
+        <div class="profile-shell">
+            <header class="profile-header">
+                <a href="#" class="logo" onclick="returnToStore(event)">EVOS</a>
+                <button class="logout-btn" type="button" onclick="logoutUser()">Chiqish</button>
+            </header>
+            <main class="profile-content">
+                <p class="auth-eyebrow">SHAXSIY KABINET</p>
+                <h1>Profil ma’lumotlari</h1>
+                <p class="profile-intro">Hisobingizga tegishli ma’lumotlar.</p>
+                <div class="profile-card">
+                    <div class="profile-avatar" id="profile-avatar" aria-hidden="true"></div>
+                    <div class="profile-details">
+                        <div class="profile-detail">
+                            <span>Ism</span>
+                            <strong id="profile-first-name"></strong>
+                        </div>
+                        <div class="profile-detail">
+                            <span>Familiya</span>
+                            <strong id="profile-last-name"></strong>
+                        </div>
+                        <div class="profile-detail">
+                            <span>Telefon raqam</span>
+                            <strong id="profile-phone"></strong>
+                        </div>
+                        <div class="profile-detail">
+                            <span>Email</span>
+                            <strong id="profile-email"></strong>
+                        </div>
+                    </div>
+                </div>
+                <button class="profile-back-btn" type="button" onclick="returnToStore()">Do‘konga qaytish</button>
+            </main>
+        </div>
+    </section>
 
     <!-- Admin Dashboard -->
     <section class="admin-page" id="admin-modal" aria-label="Admin oynasi" hidden>
